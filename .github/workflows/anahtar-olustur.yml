@@ -1,0 +1,31 @@
+name: İmza anahtarı oluştur (sadece 1 kez)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  anahtar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Anahtar üret
+        run: |
+          PASS=$(openssl rand -hex 12)
+          keytool -genkeypair -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$PASS" -keypass "$PASS" -dname "CN=Olumune Dongu, O=Olumune Dongu, C=TR"
+          mkdir anahtar
+          base64 -w0 upload.jks > anahtar/KEYSTORE_BASE64.txt
+          echo -n "$PASS" > anahtar/KEYSTORE_PASSWORD.txt
+          echo -n "$PASS" > anahtar/KEY_PASSWORD.txt
+          echo -n "upload" > anahtar/KEY_ALIAS.txt
+          cp upload.jks anahtar/upload.jks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ANAHTAR-SAKLA-VE-PAYLASMA
+          path: anahtar/*
+          retention-days: 3

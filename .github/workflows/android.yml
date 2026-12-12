@@ -1,0 +1,72 @@
+name: APK ve AAB üret
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Paketleri kur
+        run: npm install
+
+      - name: Android projesini oluştur
+        run: npx cap add android
+
+      - name: Reklam kimliği, dikey ekran ve sürüm numarasını ekle
+        run: python3 scripts/patch_android.py ${{ github.run_number }}
+
+      - name: Oyunu Android projesine kopyala
+        run: npx cap sync android
+
+      - name: APK üret (test reklamlarıyla, telefona kurup denemek için)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          mkdir -p ../out
+          cp app/build/outputs/apk/debug/app-debug.apk ../out/olumune-dongu-test.apk
+
+      - name: AAB üret (GERÇEK reklamlarla, Play Store için)
+        run: |
+          F=android/app/src/main/assets/public/index.html
+          grep -q "testing:true" "$F"
+          sed -i 's/testing:true/testing:false/' "$F"
+          grep -q "testing:false" "$F"
+          cd android
+          ./gradlew bundleRelease
+          cp app/build/outputs/bundle/release/app-release.aab ../out/olumune-dongu-imzasiz.aab
+
+      - name: AAB'yi imzala (anahtar tanımlıysa)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "Imza anahtari tanimli degil: imzasiz AAB birakildi (Play Store'a yuklenemez)."
+            exit 0
+          fi
+          echo "$KS_B64" | base64 -d > upload.jks
+          jarsigner -keystore upload.jks -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+            -signedjar out/olumune-dongu.aab out/olumune-dongu-imzasiz.aab "$KEY_ALIAS"
+          rm -f out/olumune-dongu-imzasiz.aab upload.jks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: olumune-dongu-apk-aab
+          path: out/*
